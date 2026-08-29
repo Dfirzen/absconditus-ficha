@@ -1203,7 +1203,90 @@
             border-radius: 7px !important;
             cursor: pointer;
         }
+        .cloud-dialog-buttons button:disabled,
+        .character-card-actions button:disabled,
+        .cloud-actions button:disabled,
+        .hub-button:disabled {
+            opacity: .52;
+            cursor: wait !important;
+        }
+        .cloud-dialog-link {
+            display: block;
+            width: 100%;
+            margin-top: 12px;
+            padding: 4px;
+            color: #c9c3b5;
+            background: none;
+            border: 0;
+            text-decoration: underline;
+            cursor: pointer;
+        }
+        .cloud-dialog-link[hidden] { display: none; }
         .cloud-message { min-height: 1.4em; margin-top: 12px; color: #d7aa57; font-size: .88rem; }
+
+        .app-notice-text {
+            margin: 0;
+            color: #c9c3b5;
+            line-height: 1.55;
+            white-space: pre-line;
+        }
+        .app-notice-confirm.danger {
+            background: #841722 !important;
+            border-color: #c41f2e !important;
+        }
+        .operation-loading {
+            position: fixed;
+            inset: 0;
+            z-index: 12000;
+            display: grid;
+            place-items: center;
+            padding: 20px;
+            background: rgba(2, 2, 3, .78);
+            backdrop-filter: blur(3px);
+        }
+        .operation-loading[hidden] { display: none; }
+        .operation-loading-card {
+            min-width: min(78vw, 280px);
+            padding: 24px;
+            text-align: center;
+            color: #f2efe8;
+            background: #101014;
+            border: 1px solid #7d1822;
+            border-radius: 12px;
+            box-shadow: 0 20px 70px rgba(0, 0, 0, .72);
+        }
+        .operation-spinner {
+            width: 32px;
+            height: 32px;
+            margin: 0 auto 14px;
+            border: 3px solid rgba(255, 255, 255, .15);
+            border-top-color: #c41f2e;
+            border-radius: 50%;
+            animation: archiveSpin .8s linear infinite;
+        }
+        .operation-loading p { margin: 0; color: #c9c3b5; }
+        @keyframes archiveSpin { to { transform: rotate(360deg); } }
+
+        .app-toast {
+            position: fixed;
+            z-index: 12500;
+            left: 50%;
+            bottom: 24px;
+            width: min(calc(100vw - 32px), 460px);
+            padding: 13px 16px;
+            color: #f2efe8;
+            text-align: center;
+            background: #151519;
+            border: 1px solid #7fc99a;
+            border-radius: 9px;
+            box-shadow: 0 16px 50px rgba(0, 0, 0, .7);
+            transform: translate(-50%, 18px);
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity .22s ease, transform .22s ease;
+        }
+        .app-toast.is-visible { opacity: 1; transform: translate(-50%, 0); }
+        .app-toast.is-error { border-color: #c41f2e; }
 
         .character-hub {
             position: fixed;
@@ -1745,9 +1828,30 @@
                 <button type="button" class="btn btn-secondary" id="cloudSignUpBtn">Criar conta</button>
                 <button type="button" class="btn btn-secondary" id="cloudCloseBtn">Cancelar</button>
             </div>
+            <button type="button" class="cloud-dialog-link" id="cloudPasswordResetBtn">Esqueci minha senha</button>
             <p class="cloud-message" id="cloudAuthMessage" role="status"></p>
         </form>
     </dialog>
+
+    <dialog class="cloud-dialog" id="appNoticeDialog">
+        <div class="cloud-dialog-inner">
+            <h2 id="appNoticeTitle">Aviso</h2>
+            <p class="app-notice-text" id="appNoticeText"></p>
+            <div class="cloud-dialog-buttons">
+                <button type="button" id="appNoticeCancel">Cancelar</button>
+                <button type="button" class="app-notice-confirm" id="appNoticeConfirm">Continuar</button>
+            </div>
+        </div>
+    </dialog>
+
+    <div class="operation-loading" id="operationLoading" hidden aria-live="polite">
+        <div class="operation-loading-card">
+            <div class="operation-spinner" aria-hidden="true"></div>
+            <p id="operationLoadingText">Consultando o arquivo...</p>
+        </div>
+    </div>
+
+    <div class="app-toast" id="appToast" role="status" aria-live="polite"></div>
 
 
     <div class="dossier" id="mainDossier">
@@ -3006,11 +3110,11 @@
 
             const rollAttrBtn = document.getElementById('rollAttrBtn');
             if (rollAttrBtn) {
-                rollAttrBtn.addEventListener('click', () => {
+                rollAttrBtn.addEventListener('click', async () => {
                     const select = document.getElementById('diceAttrSelect');
                     const attrKey = select.value;
                     if (!attrKey) {
-                        alert('Selecione um atributo primeiro!');
+                        await window.absconditusNotice('Selecione um atributo antes de realizar a rolagem.', 'Dados incompletos');
                         return;
                     }
 
@@ -3118,8 +3222,12 @@
             const importInput = document.getElementById('importCharacterInput');
 
             if (newBtn) {
-                newBtn.addEventListener('click', () => {
-                    if (confirm('Deseja criar uma nova ficha? Os dados não salvos localmente serão redefinidos.')) {
+                newBtn.addEventListener('click', async () => {
+                    if (await window.absconditusConfirm(
+                        'Deseja criar uma nova ficha? Os dados ainda não selados serão descartados.',
+                        'Nova ficha',
+                        'Criar ficha'
+                    )) {
                         state = defaultState();
                         saveState();
                         initApp();
@@ -3145,7 +3253,7 @@
                     const file = e.target.files[0];
                     if (!file) return;
                     const reader = new FileReader();
-                    reader.onload = (event) => {
+                    reader.onload = async (event) => {
                         try {
                             const parsed = JSON.parse(event.target.result);
                             state = Object.assign(defaultState(), parsed);
@@ -3153,7 +3261,10 @@
                             initApp();
                             document.dispatchEvent(new CustomEvent('absconditus:characterImported'));
                         } catch (err) {
-                            alert('Erro ao importar arquivo. Certifique-se de que é um JSON ou .absconditus válido.');
+                            await window.absconditusNotice(
+                                'Não foi possível importar o arquivo. Verifique se ele é um JSON ou .absconditus válido.',
+                                'Falha na importação'
+                            );
                         }
                     };
                     reader.readAsText(file);
@@ -3201,7 +3312,7 @@
         import { initializeApp } from 'https://www.gstatic.com/firebasejs/12.7.0/firebase-app.js';
         import {
             getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword,
-            signOut, onAuthStateChanged
+            signOut, onAuthStateChanged, sendPasswordResetEmail
         } from 'https://www.gstatic.com/firebasejs/12.7.0/firebase-auth.js';
         import {
             getFirestore, doc, getDoc, setDoc, collection, query, where,
@@ -3231,6 +3342,71 @@
         const authMessage = byId('cloudAuthMessage');
         const emailInput = byId('cloudEmail');
         const passwordInput = byId('cloudPassword');
+        const noticeDialog = byId('appNoticeDialog');
+        let toastTimer = null;
+        let busyDepth = 0;
+
+        function openNoticeDialog({ title = 'Aviso', message, confirmText = 'Entendi', cancelText = '', danger = false }) {
+            return new Promise(resolve => {
+                const confirmButton = byId('appNoticeConfirm');
+                const cancelButton = byId('appNoticeCancel');
+                let settled = false;
+
+                byId('appNoticeTitle').textContent = title;
+                byId('appNoticeText').textContent = message;
+                confirmButton.textContent = confirmText;
+                confirmButton.classList.toggle('danger', danger);
+                cancelButton.textContent = cancelText || 'Cancelar';
+                cancelButton.hidden = !cancelText;
+
+                const finish = result => {
+                    if (settled) return;
+                    settled = true;
+                    noticeDialog.close();
+                    resolve(result);
+                };
+
+                confirmButton.onclick = () => finish(true);
+                cancelButton.onclick = () => finish(false);
+                noticeDialog.oncancel = event => {
+                    event.preventDefault();
+                    finish(false);
+                };
+                noticeDialog.showModal();
+                confirmButton.focus();
+            });
+        }
+
+        function showNotice(message, title = 'Aviso') {
+            return openNoticeDialog({ title, message });
+        }
+
+        function showConfirm(message, title = 'Confirmar ação', confirmText = 'Continuar', danger = false) {
+            return openNoticeDialog({ title, message, confirmText, cancelText: 'Cancelar', danger });
+        }
+
+        window.absconditusNotice = showNotice;
+        window.absconditusConfirm = showConfirm;
+
+        function showToast(message, isError = false) {
+            const toast = byId('appToast');
+            window.clearTimeout(toastTimer);
+            toast.textContent = message;
+            toast.classList.toggle('is-error', isError);
+            toast.classList.add('is-visible');
+            toastTimer = window.setTimeout(() => toast.classList.remove('is-visible'), 3200);
+        }
+
+        function beginOperation(message) {
+            busyDepth += 1;
+            byId('operationLoadingText').textContent = message;
+            byId('operationLoading').hidden = false;
+        }
+
+        function endOperation() {
+            busyDepth = Math.max(0, busyDepth - 1);
+            if (!busyDepth) byId('operationLoading').hidden = true;
+        }
 
         function activeStorageKey(userId) {
             return `absconditusActiveCharacter:${userId}`;
@@ -3248,6 +3424,7 @@
             authDialog.querySelector('h2').textContent = mode === 'signup' ? 'Criar conta' : 'Entrar no Arquivo da Nuvem';
             byId('cloudSignInBtn').hidden = mode === 'signup';
             byId('cloudSignUpBtn').hidden = mode !== 'signup';
+            byId('cloudPasswordResetBtn').hidden = mode === 'signup';
             showMessage('');
             authDialog.showModal();
             emailInput.focus();
@@ -3361,12 +3538,27 @@
 
         async function toggleArchiveCharacter(character) {
             const action = character.arquivado ? 'restaurar' : 'arquivar';
-            if (!confirm(`Deseja ${action} este personagem?`)) return;
-            await setDoc(doc(db, 'personagens', character.id), {
-                arquivado: !character.arquivado,
-                atualizadoEm: serverTimestamp()
-            }, { merge: true });
-            await refreshCharacterList();
+            const confirmed = await showConfirm(
+                `Deseja realmente ${action} este personagem?`,
+                character.arquivado ? 'Restaurar personagem' : 'Arquivar personagem',
+                character.arquivado ? 'Restaurar' : 'Arquivar',
+                !character.arquivado
+            );
+            if (!confirmed) return;
+            beginOperation(character.arquivado ? 'Restaurando personagem...' : 'Arquivando personagem...');
+            try {
+                await setDoc(doc(db, 'personagens', character.id), {
+                    arquivado: !character.arquivado,
+                    atualizadoEm: serverTimestamp()
+                }, { merge: true });
+                await refreshCharacterList();
+                showToast(character.arquivado ? 'Personagem restaurado.' : 'Personagem arquivado.');
+            } catch (error) {
+                console.error(error);
+                await showNotice('Não foi possível atualizar este personagem. Verifique sua conexão e tente novamente.', 'Falha no arquivo');
+            } finally {
+                endOperation();
+            }
         }
 
         async function openCharacter(characterId) {
@@ -3378,8 +3570,13 @@
             await loadCloud(false);
         }
 
-        function startNewCharacter() {
-            if (!confirm('Iniciar uma ficha vazia? Salve o personagem atual antes de continuar.')) return;
+        async function startNewCharacter() {
+            const confirmed = await showConfirm(
+                'Iniciar uma ficha vazia? Alterações ainda não seladas no personagem atual serão descartadas.',
+                'Criar personagem',
+                'Criar personagem'
+            );
+            if (!confirmed) return;
             activeCharacterId = null;
             creatingNewCharacter = true;
             sessionStorage.setItem('absconditusCreatingCharacter', '1');
@@ -3499,6 +3696,7 @@
             const button = byId('saveButton');
             button.disabled = true;
             byId('cloudUserStatus').textContent = 'Salvando ficha...';
+            beginOperation('Selando a ficha...');
             try {
                 const ficha = await stateForCloud();
                 const thumbnail = await createThumbnail(ficha.credCard?.fotoBase64 || '');
@@ -3534,11 +3732,16 @@
                 await refreshCharacterList();
                 byId('cloudUserStatus').textContent = `Salvo na nuvem • ${user.email}`;
                 setDirty(false);
+                showToast('Ficha selada e salva na nuvem.');
             } catch (error) {
                 console.error(error);
                 byId('cloudUserStatus').textContent = 'Erro ao salvar na nuvem';
-                alert('Não foi possível salvar. A foto pode estar muito grande ou a conexão falhou.');
+                await showNotice(
+                    'Não foi possível salvar a ficha. A imagem pode estar muito grande ou a conexão pode ter falhado.',
+                    'Falha ao selar ficha'
+                );
             } finally {
+                endOperation();
                 button.disabled = false;
             }
         }
@@ -3547,9 +3750,18 @@
             const user = auth.currentUser;
             if (!user) return;
             if (!activeCharacterId) {
-                alert('Selecione um personagem salvo na lista primeiro.');
+                await showNotice('Selecione um personagem salvo antes de carregar a ficha.', 'Nenhum personagem selecionado');
                 return;
             }
+            if (askConfirmation) {
+                const confirmed = await showConfirm(
+                    'Carregar a ficha salva na nuvem e substituir os dados atualmente abertos?',
+                    'Carregar ficha',
+                    'Carregar'
+                );
+                if (!confirmed) return;
+            }
+            beginOperation('Carregando a ficha...');
             try {
                 const sheetSnapshot = await getDoc(doc(db, 'personagens', activeCharacterId, 'dados', 'ficha'));
                 let cloudSheet = sheetSnapshot.exists() ? sheetSnapshot.data().conteudo : null;
@@ -3559,15 +3771,17 @@
                     cloudSheet = legacySnapshot.exists() ? legacySnapshot.data().ficha : null;
                 }
                 if (!cloudSheet) {
-                    alert('Esta conta ainda não possui uma ficha salva na nuvem.');
+                    await showNotice('Esta conta ainda não possui uma ficha salva na nuvem.', 'Ficha não encontrada');
                     return;
                 }
-                if (askConfirmation && !confirm('Carregar a ficha da nuvem e substituir a ficha aberta neste navegador?')) return;
                 window.absconditusCloudBridge.applyState(cloudSheet);
                 byId('cloudUserStatus').textContent = `Ficha carregada • ${user.email}`;
+                showToast('Ficha carregada.');
             } catch (error) {
                 console.error(error);
-                alert('Não foi possível carregar a ficha da nuvem.');
+                await showNotice('Não foi possível carregar a ficha da nuvem. Verifique sua conexão e tente novamente.', 'Falha ao carregar');
+            } finally {
+                endOperation();
             }
         }
 
@@ -3579,6 +3793,10 @@
                 return;
             }
             showMessage(mode === 'signup' ? 'Criando conta...' : 'Entrando...');
+            const signInButton = byId('cloudSignInBtn');
+            const signUpButton = byId('cloudSignUpBtn');
+            signInButton.disabled = true;
+            signUpButton.disabled = true;
             try {
                 let credential;
                 if (mode === 'signup') {
@@ -3596,12 +3814,41 @@
             } catch (error) {
                 console.error(error);
                 showMessage(friendlyAuthError(error), true);
+            } finally {
+                signInButton.disabled = false;
+                signUpButton.disabled = false;
+            }
+        }
+
+        async function resetPassword() {
+            const email = emailInput.value.trim();
+            const button = byId('cloudPasswordResetBtn');
+            if (!email) {
+                showMessage('Digite seu e-mail acima para recuperar a senha.', true);
+                emailInput.focus();
+                return;
+            }
+            button.disabled = true;
+            showMessage('Enviando instruções de recuperação...');
+            try {
+                await sendPasswordResetEmail(auth, email);
+                showMessage('Se houver uma conta com esse e-mail, as instruções foram enviadas. Verifique também o spam.');
+            } catch (error) {
+                console.error(error);
+                if (error.code === 'auth/invalid-email') {
+                    showMessage('Digite um endereço de e-mail válido.', true);
+                } else {
+                    showMessage('Não foi possível enviar agora. Aguarde um pouco e tente novamente.', true);
+                }
+            } finally {
+                button.disabled = false;
             }
         }
 
         byId('cloudCloseBtn').addEventListener('click', () => authDialog.close());
         byId('cloudSignInBtn').addEventListener('click', () => authenticate('signin'));
         byId('cloudSignUpBtn').addEventListener('click', () => authenticate('signup'));
+        byId('cloudPasswordResetBtn').addEventListener('click', resetPassword);
         byId('cloudLogoutBtn').addEventListener('click', logoutUser);
         byId('saveButton').addEventListener('click', saveCloud);
         byId('cloudLoadBtn').addEventListener('click', loadCloud);
@@ -3609,9 +3856,16 @@
         byId('cloudCharacterSelect').addEventListener('change', async (event) => {
             const previousCharacterId = activeCharacterId;
             const selectedCharacterId = event.target.value || null;
-            if (selectedCharacterId && !confirm('Carregar este personagem e substituir a ficha aberta neste navegador?')) {
-                event.target.value = previousCharacterId || '';
-                return;
+            if (selectedCharacterId) {
+                const confirmed = await showConfirm(
+                    'Carregar este personagem e substituir a ficha atualmente aberta?',
+                    'Trocar personagem',
+                    'Carregar'
+                );
+                if (!confirmed) {
+                    event.target.value = previousCharacterId || '';
+                    return;
+                }
             }
             activeCharacterId = selectedCharacterId;
             creatingNewCharacter = false;
@@ -3655,15 +3909,17 @@
                 startX = event.clientX;
                 startScrollLeft = viewport.scrollLeft;
                 dragged = false;
-                viewport.setPointerCapture(pointerId);
             });
 
             viewport.addEventListener('pointermove', event => {
                 if (event.pointerId !== pointerId) return;
                 const distance = event.clientX - startX;
                 if (!dragged && Math.abs(distance) < 6) return;
-                dragged = true;
-                viewport.classList.add('is-dragging');
+                if (!dragged) {
+                    dragged = true;
+                    viewport.classList.add('is-dragging');
+                    viewport.setPointerCapture(pointerId);
+                }
                 viewport.scrollLeft = startScrollLeft - distance;
                 event.preventDefault();
             });
