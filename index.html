@@ -1091,6 +1091,41 @@
         .cloud-dirty { color: #e2b45f; }
         .cloud-saved { color: #7fc99a; }
 
+        .app-loading {
+            position: fixed;
+            inset: 0;
+            z-index: 11000;
+            display: grid;
+            place-items: center;
+            padding: 20px;
+            color: #f2efe8;
+            background: radial-gradient(circle at 50% 30%, #231015 0, #08080b 48%, #020203 100%);
+        }
+        .app-loading[hidden] { display: none; }
+        .app-loading-content { text-align: center; }
+        .app-loading-logo {
+            width: 82px;
+            height: 82px;
+            object-fit: contain;
+            animation: archivePulse 1.35s ease-in-out infinite;
+        }
+        .app-loading p {
+            margin: 14px 0 0;
+            color: #aaa397;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: .78rem;
+            letter-spacing: 1px;
+        }
+        @keyframes archivePulse {
+            0%, 100% { opacity: .38; transform: scale(.96); }
+            50% { opacity: 1; transform: scale(1); }
+        }
+
+        body.app-booting > .file-actions,
+        body.app-booting > .dossier,
+        body.app-booting > .auth-gate,
+        body.app-booting > .character-hub { visibility: hidden; }
+
         .auth-gate {
             position: fixed;
             inset: 0;
@@ -1624,7 +1659,14 @@
 
 </head>
 
-<body>
+<body class="app-booting">
+    <section class="app-loading" id="appLoading" aria-live="polite" aria-label="Carregando Absconditus">
+        <div class="app-loading-content">
+            <img class="app-loading-logo" src="assets/logos/absconditus-a.png" alt="">
+            <p>Abrindo o arquivo...</p>
+        </div>
+    </section>
+
     <section class="auth-gate" id="authGate" hidden aria-label="Entrada do Absconditus">
         <div class="auth-gate-card">
             <img class="auth-gate-logo" src="assets/logos/absconditus-a.png" alt="Absconditus">
@@ -3188,6 +3230,11 @@
             emailInput.focus();
         }
 
+        function finishAppBoot() {
+            document.body.classList.remove('app-booting');
+            byId('appLoading').hidden = true;
+        }
+
         function showCharacterHub() {
             sessionStorage.removeItem('absconditusViewingCharacter');
             byId('characterHub').hidden = false;
@@ -3603,13 +3650,20 @@
                         showCharacterHub();
                     }
                 }
-                catch (error) { console.error(error); byId('cloudUserStatus').textContent = 'Erro ao listar personagens'; }
+                catch (error) {
+                    console.error(error);
+                    byId('cloudUserStatus').textContent = 'Erro ao listar personagens';
+                    showCharacterHub();
+                }
             } else {
                 activeCharacterId = null;
                 loadedCharacters = [];
                 byId('characterHub').hidden = true;
+                byId('mainDossier').hidden = true;
+                byId('fileActions').hidden = true;
                 byId('cloudCharacterSelect').innerHTML = '<option value="">Selecione um personagem</option>';
             }
+            finishAppBoot();
         });
     </script>
 </body>
