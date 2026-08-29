@@ -1223,8 +1223,17 @@
         .character-hub-subtitle { margin: 34px 0 8px; text-align: center; font-size: 1.5rem; }
         .character-hub-hint { margin: 0 0 22px; text-align: center; color: #aaa397; }
         .character-carousel { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; }
-        .character-carousel-viewport { overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
+        .character-carousel-viewport {
+            overflow-x: auto;
+            scroll-snap-type: x mandatory;
+            scroll-behavior: smooth;
+            scrollbar-width: none;
+        }
         .character-carousel-viewport::-webkit-scrollbar { display: none; }
+        .character-carousel-viewport.is-dragging {
+            scroll-snap-type: none;
+            scroll-behavior: auto;
+        }
         .character-carousel-track { display: flex; gap: 18px; padding: 14px calc(50% - 145px) 26px; }
         .character-card {
             flex: 0 0 290px;
@@ -1238,6 +1247,8 @@
         .character-card-photo {
             width: 100%; aspect-ratio: 7 / 9; object-fit: cover; object-position: top center;
             background: #08080b; border: 1px solid #423f3a; border-radius: 9px;
+            user-select: none;
+            -webkit-user-drag: none;
         }
         .character-card h3 { margin: 15px 0 4px; font-size: 1.35rem; }
         .character-card-meta { min-height: 2.7em; color: #aaa397; font-size: .86rem; }
@@ -1251,6 +1262,14 @@
         .new-character-card strong { display: block; font-size: 3rem; color: #c41f2e; }
         .carousel-arrow { width: 44px; height: 54px; font-size: 1.4rem; }
         .character-hub-footer { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+
+        @media (hover: hover) and (pointer: fine) {
+            .character-carousel-viewport { cursor: grab; }
+            .character-carousel-viewport.is-dragging {
+                cursor: grabbing;
+                user-select: none;
+            }
+        }
 
         @media (max-width: 640px) {
             .character-hub { padding: 18px 8px; }
@@ -1288,6 +1307,10 @@
             background: rgba(10, 10, 14, .96) !important;
             backdrop-filter: blur(10px);
             border-bottom: 1px solid rgba(255, 255, 255, .06);
+        }
+
+        .file-actions[hidden] {
+            display: none !important;
         }
 
         .file-actions .btn,
@@ -1689,7 +1712,7 @@
                 <button type="button" class="hub-button" id="hubLogoutBtn">Sair</button>
             </header>
             <h2 class="character-hub-subtitle">Selecione um personagem</h2>
-            <p class="character-hub-hint">Deslize para os lados e toque no cartão para abrir a ficha.</p>
+            <p class="character-hub-hint">Deslize ou arraste para os lados e abra o cartão do personagem.</p>
             <div class="character-carousel">
                 <button type="button" class="carousel-arrow" id="carouselPrevBtn" aria-label="Personagem anterior">‹</button>
                 <div class="character-carousel-viewport" id="characterCarouselViewport">
@@ -3615,6 +3638,68 @@
         byId('carouselNextBtn').addEventListener('click', () => {
             byId('characterCarouselViewport').scrollBy({ left: 308, behavior: 'smooth' });
         });
+
+        function setupCarouselDrag() {
+            const viewport = byId('characterCarouselViewport');
+            let pointerId = null;
+            let startX = 0;
+            let startScrollLeft = 0;
+            let dragged = false;
+            let suppressClick = false;
+
+            viewport.addEventListener('dragstart', event => event.preventDefault());
+
+            viewport.addEventListener('pointerdown', event => {
+                if (event.pointerType !== 'mouse' || event.button !== 0) return;
+                pointerId = event.pointerId;
+                startX = event.clientX;
+                startScrollLeft = viewport.scrollLeft;
+                dragged = false;
+                viewport.setPointerCapture(pointerId);
+            });
+
+            viewport.addEventListener('pointermove', event => {
+                if (event.pointerId !== pointerId) return;
+                const distance = event.clientX - startX;
+                if (!dragged && Math.abs(distance) < 6) return;
+                dragged = true;
+                viewport.classList.add('is-dragging');
+                viewport.scrollLeft = startScrollLeft - distance;
+                event.preventDefault();
+            });
+
+            function finishDrag(event) {
+                if (event.pointerId !== pointerId) return;
+                if (viewport.hasPointerCapture(pointerId)) viewport.releasePointerCapture(pointerId);
+                pointerId = null;
+                viewport.classList.remove('is-dragging');
+                if (dragged) {
+                    suppressClick = true;
+                    window.setTimeout(() => { suppressClick = false; }, 0);
+                    window.requestAnimationFrame(() => {
+                        const viewportCenter = viewport.getBoundingClientRect().left + viewport.clientWidth / 2;
+                        const cards = [...byId('characterCarouselTrack').querySelectorAll('.character-card')];
+                        const nearestCard = cards.reduce((nearest, card) => {
+                            const rect = card.getBoundingClientRect();
+                            const distance = Math.abs((rect.left + rect.width / 2) - viewportCenter);
+                            return !nearest || distance < nearest.distance ? { card, distance } : nearest;
+                        }, null);
+                        nearestCard?.card.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+                    });
+                }
+            }
+
+            viewport.addEventListener('pointerup', finishDrag);
+            viewport.addEventListener('pointercancel', finishDrag);
+            viewport.addEventListener('click', event => {
+                if (!suppressClick) return;
+                event.preventDefault();
+                event.stopPropagation();
+            }, true);
+        }
+
+        setupCarouselDrag();
+
         document.addEventListener('input', (event) => {
             if (event.target.closest('.dossier')) setDirty(true);
         });
